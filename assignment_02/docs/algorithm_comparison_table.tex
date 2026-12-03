@@ -1,0 +1,21 @@
+\begin{table}[!htbp]
+\centering
+\caption{Evaluation metrics across $k \in \{2, 3, 4\}$ on median-imputed, $z$-score scaled continuous features ($N=299$, \texttt{use\_binary=False}). At $k \ge 4$, both algorithms fragment into micro-clusters below the $\text{min\_size} \ge 10$ threshold.}
+\label{tab:algo_comparison}
+\footnotesize
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lcrrrlc}
+\toprule
+\textbf{Algorithm} & $\boldsymbol{k}$ & \textbf{Silhouette $\uparrow$} & \textbf{DBI $\downarrow$} & \textbf{WCSS $\downarrow$} & \textbf{Cluster Sizes} & \textbf{ARI ($k$)} \\
+\midrule
+\textbf{K-Means} & 2 & 0.1320 & 2.385 & 1837.1 & 162, 137 ($\text{min}=137$) & 0.014 \\
+ & \textbf{3} & \textbf{0.1287} & \textbf{2.040} & \textbf{1666.4} & \textbf{151, 134, 14 ($\text{min}=14$)} & \textbf{0.365} \\
+ & 4 & 0.1441 & 1.636 & 1468.9 & 153, 127, 13, 6 ($\text{min}=6^*$) & 0.552 \\
+\midrule
+\textbf{Hierarchical} & 2 & 0.4437 & 1.274 & --- & 288, 11 ($\text{min}=11$) & 0.014 \\
+\textbf{(Ward)} & \textbf{3} & \textbf{0.1393} & \textbf{2.033} & --- & \textbf{190, 98, 11 ($\text{min}=11$)} & \textbf{0.365} \\
+ & 4 & 0.1345 & 1.625 & --- & 190, 94, 11, 4 ($\text{min}=4^*$) & 0.552 \\
+\bottomrule
+\multicolumn{7}{l}{\scriptsize $^*$Violates the $\texttt{min\_cluster\_size} \ge 10$ validity constraint due to high-CPK outlier splintering.}
+\end{tabular}
+\end{table}

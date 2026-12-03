@@ -1,0 +1,180 @@
+\documentclass[10pt]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\graphicspath{{../figures/}}
+\usepackage[font=footnotesize,labelfont=bf]{caption}
+\usepackage[font=footnotesize]{subcaption}
+\usepackage{float}
+\usepackage{url}
+\usepackage{titlesec}
+\usepackage{enumitem}
+
+% Balanced section, list, and float spacing for a clean 4-page layout
+\titlespacing*{\section}{0pt}{8pt plus 2pt minus 1pt}{3.5pt}
+\setlist[itemize]{itemsep=1.5pt, topsep=2.5pt}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\intextsep}{6pt plus 2pt minus 2pt}
+\setlength{\abovecaptionskip}{4pt}
+\setlength{\belowcaptionskip}{2pt}
+
+\begin{document}
+
+\begin{center}
+    {\Large\bfseries Unsupervised Clustering for Cardiac Health Risk Assessment}\\[4pt]
+    {\normalsize Jack Hickey (26257770) \quad|\quad Principles of Machine Learning (CT5170)\quad|\quad November 2026}
+\end{center}
+\vspace{-4pt}
+\hrule
+\vspace{4pt}
+
+\section{Understanding the Dataset}
+The Cardiac Health Records dataset comprises $N=299$ patient records measured across 13 columns: 12 clinical features (7 continuous and 5 binary) and one identifier (\texttt{patient\_id}), summarised in Table~\ref{tab:eda}\cite{inproceedings}. Unsupervised clustering is well suited to this problem because it discovers hidden patterns and patient subgroups without relying on pre-labelled outcomes, aiding in risk assessment and targeted clinical interventions.
+
+\begin{table}[!htbp]
+\centering
+\caption{Summary statistics and distributions of the 12 clinical features ($N=299$, $n=270$ observed per feature, 29 missing [9.7\%]).}
+\label{tab:eda}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr|lr}
+\toprule
+\textbf{Continuous Feature} & \textbf{Mean $\pm$ Std} & \textbf{Median (IQR)} & \textbf{Skew} & \textbf{Binary Feature ($\{0,1\}$)} & \textbf{Prevalence (\%)} \\
+\midrule
+\texttt{age} (years) & $60.9 \pm 11.8$ & $60.0\ (18.0)$ & $0.42$ & \texttt{anaemia} & $43.7\%$ \\
+\texttt{cpk} (mcg/L) & $574.3 \pm 958.5$ & $250.0\ (462.5)$ & $\mathbf{4.67}$ & \texttt{diabetes} & $41.1\%$ \\
+\texttt{ejection\_fraction} (\%) & $37.6 \pm 11.7$ & $38.0\ (15.0)$ & $0.49$ & \texttt{high\_blood\_pressure} & $35.6\%$ \\
+\texttt{platelets} (k/mL) & $261.5\text{k} \pm 97.6\text{k}$ & $261.0\text{k}\ (91.8\text{k})$ & $1.61$ & \texttt{sex} ($\text{Male}=1$) & $64.1\%$ \\
+\texttt{serum\_creatinine} (mg/dL) & $1.36 \pm 0.98$ & $1.10\ (0.50)$ & $\mathbf{4.92}$ & \texttt{smoking} & $30.0\%$ \\
+\cmidrule{5-6}
+\texttt{serum\_sodium} (mEq/L) & $136.7 \pm 4.2$ & $137.0\ (5.0)$ & $-1.02$ & \emph{Missing per column} & \emph{29 / 299 (9.7\%)} \\
+\texttt{time} (follow-up days) & $131.3 \pm 77.6$ & $120.0\ (127.8)$ & $0.06$ & \emph{Dropped identifier} & \texttt{patient\_id} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:eda}, distribution analysis reveals severe positive skewness in \texttt{serum\_creatinine} ($\text{skew}=4.92$) and \texttt{cpk} ($\text{skew}=4.67$), negative skew in \texttt{serum\_sodium} ($\text{skew}=-1.02$), and high binary prevalences for \texttt{anaemia} ($43.7\%$), \texttt{diabetes} ($41.1\%$), and \texttt{high\_blood\_pressure} ($35.6\%$). Biomarkers such as \texttt{serum\_creatinine}, \texttt{ejection\_fraction}, \texttt{serum\_sodium}, \texttt{cpk}, and \texttt{age}, alongside comorbidities like \texttt{diabetes} and \texttt{high\_blood\_pressure}, are key drivers of cardiac risk\cite{inproceedings}. Clustering in a joint multivariate space captures interactions across these indicators that single-threshold rules can miss.
+
+\section{Data Pre-Processing}
+First, \texttt{patient\_id} was removed because it is an arbitrary sequential key with no physiological meaning that would distort distance calculations. Inspecting the remaining 12 clinical features shows exactly 29 missing values ($9.7\%$) in each column. Dropping rows with missing values (\texttt{dropna()}) was rejected because independent missingness across columns eliminates 211 of the 299 patients ($70.6\%$ data loss, leaving $N=88$), severely compromising statistical power.
+
+Median imputation (\texttt{SimpleImputer(strategy='median')}) was applied to the 7 continuous features because the severe positive skewness in \texttt{serum\_creatinine} ($4.92$) and \texttt{cpk} ($4.67$) causes extreme outliers to pull the mean upward, as observed when mean imputation was tested. Mode imputation (\texttt{strategy='most\_frequent'}) was applied to the 5 binary features to preserve strict $\{0, 1\}$ boolean values.
+
+Continuous features were scaled using Z-Normalisation (\texttt{StandardScaler}), defined as $x' = \frac{x - \mu}{\sigma}$, which centres each feature at zero mean ($\mu=0$) and scales it to unit standard deviation ($\sigma=1$). In raw units, feature variances span ten orders of magnitude, from \texttt{platelets} ($\sigma^2 \approx 9.53 \times 10^9$) down to \texttt{serum\_creatinine} ($\sigma^2 = 0.96$). Without scaling, Euclidean distance is $>99.99\%$ dominated by platelet counts. Z-Normalisation was chosen over 0--1 Range Normalisation ($x' = \frac{x - x_{\min}}{x_{\max} - x_{\min}}$) because extreme outliers in \texttt{cpk} (up to $7861\text{ mcg/L}$) and \texttt{serum\_creatinine} (up to $9.4\text{ mg/dL}$) cause Range Normalisation to compress the majority of typical patients into a narrow band near zero, whereas Z-Normalisation preserves relative spread across the core cohort. Finally, excluding the 5 binary features from Euclidean distance (\texttt{use\_binary=False}) improved K-Means ($k=2$) Silhouette from $0.1098$ to $0.1320$ ($+20.2\%$) and raised the average Silhouette across all valid test runs by $+40.2\%$ ($0.185$ vs.\ $0.132$). This is because binary features are better compared with discrete similarity indices such as Hamming distance rather than Euclidean distance. The binary features were held out to profile the clusters in Section 4. Because the continuous features include \texttt{time} (follow-up days), the clusters represent retrospective patient trajectories.
+
+\section{Applying Clustering Algorithms}
+The pipeline was implemented in Python using \texttt{pandas} and \texttt{numpy} for vectorised data pre-processing, \texttt{scikit-learn} for its consistent clustering estimator API, deterministic seeding, and built-in validation metrics\cite{sklearn_kmeans}, and \texttt{scipy} (\texttt{scipy.cluster.hierarchy}) for linkage matrix extraction and dendrogram visualisation. K-Means and Agglomerative Hierarchical Clustering were compared across a hyperparameter grid spanning $k \in \{2,\dots,10\}$, \texttt{imputation} $\in \{\texttt{mean}, \texttt{median}, \texttt{drop}\}$, \texttt{normalised} $\in \{\texttt{True}, \texttt{False}\}$, and \texttt{use\_binary} $\in \{\texttt{True}, \texttt{False}\}$, subject to a clinical validity filter requiring $\texttt{min\_cluster\_size} \ge 10$. 
+
+Unfiltered grid-search inspection confirmed why both scaling and the size constraint are essential. The highest raw Silhouette scores across the entire grid ($0.9706$, DBI $= 1.590$) came from unnormalised Hierarchical runs (\texttt{normalised=False}, \texttt{cosine} distance, \texttt{complete}/\texttt{average} linkage at $k=2$), which trivially isolated just 7 extreme outliers from the remaining 292 patients across the top 8 runs(\texttt{min\_cluster\_size} $= 7$), while runs 9 - 10 (\texttt{imputation='drop'}, $N=88$) isolated a single patient (\texttt{min\_cluster\_size} $= 1 $, DBI $= 8.302$). Moreover, toggling \texttt{use\_binary} under \texttt{normalised=False} altered Silhouette by at most $10^{-6}$ ($0.970617$ vs.\ $0.970616$), empirically confirming that raw \texttt{platelets} magnitudes drown out lower-scale biomarkers without Z-Normalisation.
+
+\textbf{K-Means Clustering} is a centroid-based algorithm that partitions data into $k$ disjoint groups by iteratively minimising Within-Cluster Sum of Squares ($\text{WCSS} = \sum_{j=1}^k \sum_{x_i \in C_j} \|x_i - \mu_j\|_2^2$)\cite{ibm_kmeans}. K-Means was configured with \texttt{KMeans(n\_clusters=k, init='k-means++', n\_init=10, max\_iter=300, tol=1e-4, random\_state=42)}\cite{sklearn_kmeans}. Here, \texttt{init='k-means++'} uses distance-weighted probabilistic seeding to spread initial centroids apart and avoid poor local minima, \texttt{n\_init=10} runs 10 independent seeds and retains the lowest-inertia solution, and \texttt{max\_iter=300} with \texttt{tol=1e-4} stops iteration once centroid shifts fall below $10^{-4}$.
+
+\textbf{Agglomerative Hierarchical Clustering} is a bottom-up connectivity algorithm that starts with each patient as a singleton and recursively merges pairs of clusters until a single root emerges\cite{ibm_hierarchical,zhang2017hierarchical}. Distance metrics were tuned (\texttt{euclidean}, \texttt{manhattan}, \texttt{cosine}) against linkage criteria (\texttt{complete}, \texttt{average}, \texttt{single}, \texttt{ward}) using \texttt{AgglomerativeClustering(n\_clusters=k, metric=m, linkage=L)}. On scaled Euclidean data, \texttt{single} and \texttt{average} linkages suffered from severe outlier chaining, producing degenerate micro-clusters ($n \le 3$) across $k \in \{2,\dots,6\}$, while \texttt{complete} linkage failed the $\texttt{min\_cluster\_size} \ge 10$ filter at $k=2$ and $k=3$ ($n \le 6$). Ward linkage (\texttt{linkage='ward', metric='euclidean'}), which merges the cluster pair that minimises the variance increase $\Delta\text{WCSS}$ at each step\cite{ibm_hierarchical}, was the only linkage that produced valid cluster sizes ($\ge 10$) at $k=2$ and $k=3$.
+
+The main contrast between the two algorithms is that K-Means requires $k$ upfront and partitions space around explicit global centroids (marked with \textbf{X} in Figure~\ref{fig:pca_clusters}b), whereas Hierarchical Clustering builds a deterministic tree of nested merges without global centroids. In the Ward dendrogram (Figure~\ref{fig:pca_clusters}a), cutting at $k=2$ ($d=20.0$) isolates an $n=11$ extreme outlier branch from the remaining 288 patients, while cutting at $k=3$ ($d=19.2$) splits the 288-patient trunk into two cohorts ($n=98$ and $n=190$) that closely match the $k=3$ K-Means PCA regions (Figure~\ref{fig:pca_clusters}b).
+
+\begin{figure}[!htbp]
+    \centering
+    \begin{subfigure}{0.98\textwidth}
+        \centering
+        \includegraphics[width=\textwidth,height=4.8cm,keepaspectratio]{fig_dendrogram.png}
+        \caption{Ward Dendrogram (cuts at $d=20.0$ for $k=2$ and $d=19.2$ for $k=3$)}
+        \label{fig:dendrogram}
+    \end{subfigure}
+
+    \vspace{0.18cm}
+
+    \begin{subfigure}{0.98\textwidth}
+        \centering
+        \includegraphics[width=\textwidth,height=4.8cm,keepaspectratio]{fig_pca_clusters_k3.png}
+        \caption{2D PCA Projection ($36.9\%$ variance: $20.3\%$ PC1 + $16.6\%$ PC2) at $k=3$}
+        \label{fig:pca_k3}
+    \end{subfigure}
+    \caption{Hierarchical Ward dendrogram topology (a) and corresponding 2D PCA cluster projections at $k=3$ (b).}
+    \label{fig:pca_clusters}
+\end{figure}
+
+\section{Cluster Evaluation}
+Clusters were evaluated using three internal metrics and one external consensus metric, rejecting degenerate runs with $\texttt{min\_cluster\_size} < 10$. Inertia (WCSS) measures K-Means compactness. The absence of a sharp ``elbow'' in the inertia curve (Figure~\ref{fig:eval_curves}, Left) indicates that the physiological data forms a continuous severity spectrum rather than disconnected islands. Similarly, modest Silhouette scores ($0.13\text{--}0.14$) and partial visual overlap in the 2D PCA plot are expected when partitioning a continuous clinical distribution in 7 dimensions.
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=\textwidth]{fig_evaluation_curves.png}
+    \caption{Cluster evaluation curves across $k$: Inertia (WCSS), Silhouette Score, and Davies-Bouldin Index.}
+    \label{fig:eval_curves}
+\end{figure}
+
+The Silhouette Score evaluates how similar points are within their own cluster compared to the nearest neighbouring cluster (ranging from $-1$ to $+1$, where higher is better)\cite{rousseeuw1987silhouettes}. The Davies-Bouldin Index (DBI) calculates the worst-case ratio of within-cluster scatter to between-cluster separation (where lower is better)\cite{davies1979cluster}.
+
+In Figure~\ref{fig:eval_curves} and Table~\ref{tab:algo_comparison}, the high Silhouette ($0.4437$) and low DBI ($1.274$) for Ward at $k=2$ initially look ideal, however, inspecting cluster sizes shows that Ward places only 11 extreme outliers in one cluster and leaves the remaining 288 patients ($96.3\%$) unstratified in a single cluster. Expanding to $k=3$, K-Means' DBI drops by $14.5\%$ (from $2.385$ to $2.040$) because it gives the 14 extreme outliers their own cluster while splitting the main cohort into two risk groups. Increasing $k$ to $\ge 4$ caused both algorithms to violate $\texttt{min\_cluster\_size} \ge 10$ ($n=6$ in K-Means and $n=4$ in Ward at $k=4$).
+
+\input{algorithm_comparison_table}
+
+The external consensus metric used was the Adjusted Rand Index (ARI), which measures cross-algorithm agreement between K-Means and Ward assignments for a given $k$. At $k=2$, ARI was $0.014$, showing nearly zero agreement ($162/137$ in K-Means vs.\ $288/11$ in Ward). At $k=3$, ARI jumped to $0.365$ ($78.6\%$ patient concordance, $235/299$ patients), with both algorithms achieving nearly identical DBI ($2.040$ vs.\ $2.033$) and comparable Silhouette ($0.1287$ vs.\ $0.1393$). Although Ward has a slightly higher Silhouette at $k=3$, K-Means at $k=3$ is selected as the best primary model because it divides the main patient population into much more balanced cohort sizes ($14, 134, 151$ vs.\ Ward's $11, 98, 190$) and provides explicit centroids.
+
+\begin{table}[!htbp]
+\centering
+\caption{Cluster feature profiles at $k=3$ in original clinical units, aligned side-by-side by clinical phenotype (Mean values for continuous features, $\%$ prevalence for held-out binary features).}
+\label{tab:profiles}
+\footnotesize
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{lccc|ccc}
+\toprule
+ & \multicolumn{3}{c|}{\textbf{K-Means ($k=3$)}} & \multicolumn{3}{c}{\textbf{Hierarchical Ward ($k=3$)}} \\
+\textbf{Feature} & \textbf{C0 (Phen.\ A)} & \textbf{C1 (Phen.\ B)} & \textbf{C2 (Phen.\ C)} & \textbf{C1 (Phen.\ A)} & \textbf{C0 (Phen.\ B)} & \textbf{C2 (Phen.\ C)} \\
+\emph{Cluster Size ($n$, \%)} & \emph{14 (4.7\%)} & \emph{134 (44.8\%)} & \emph{151 (50.5\%)} & \emph{11 (3.7\%)} & \emph{98 (32.8\%)} & \emph{190 (63.5\%)} \\
+\midrule
+\texttt{age} (years) & \textbf{65.7} & \textbf{57.0} & \textbf{63.8} & 62.7 & \textbf{56.1} & \textbf{63.2} \\
+\texttt{cpk} (mcg/L) & 364.6 & 512.0 & 586.7 & 447.4 & \textbf{949.9} & 338.4 \\
+\texttt{ejection\_fraction} (\%) & \textbf{35.8} & 37.0 & \textbf{38.4} & \textbf{35.7} & 36.1 & \textbf{38.6} \\
+\texttt{platelets} (k/mL) & 271k & 277k & 247k & 256k & 248k & 269k \\
+\texttt{serum\_creatinine} (mg/dL) & \textbf{4.51} & 1.11 & 1.24 & \textbf{4.85} & 1.17 & 1.21 \\
+\texttt{serum\_sodium} (mEq/L) & \textbf{130.4} & 137.3 & 136.9 & \textbf{129.1} & 136.8 & 137.2 \\
+\texttt{time} (follow-up days) & 110.1 & \textbf{193.0} & \textbf{76.4} & 103.7 & \textbf{200.9} & \textbf{95.3} \\
+\midrule
+\texttt{anaemia} (\% Yes) & \textbf{50.0\%} & 35.1\% & 42.4\% & \textbf{54.5\%} & 24.5\% & 46.3\% \\
+\texttt{diabetes} (\% Yes) & 28.6\% & \textbf{38.8\%} & 36.4\% & 36.4\% & 37.8\% & 36.8\% \\
+\texttt{high\_blood\_pressure} (\% Yes) & 21.4\% & 25.4\% & \textbf{39.1\%} & 18.2\% & 26.5\% & \textbf{35.8\%} \\
+\texttt{sex} (\% Male) & \textbf{71.4\%} & 67.2\% & 67.5\% & \textbf{72.7\%} & 69.4\% & 66.3\% \\
+\texttt{smoking} (\% Yes) & 28.6\% & 26.9\% & 27.2\% & 27.3\% & 26.5\% & 27.4\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Examining Table~\ref{tab:profiles}, where columns are aligned by phenotype in original clinical units, reveals three distinct patient groups:
+\begin{itemize}
+    \item \textbf{Phenotype A (K-Means C0, Ward C1):} Characterised by severely elevated \texttt{serum\_creatinine} ($4.51\text{--}4.85\text{ mg/dL}$, nearly $4\times$ normal), abnormally low \texttt{serum\_sodium} ($129.1\text{--}130.4\text{ mEq/L}$), the lowest \texttt{ejection\_fraction} ($35.7\text{--}35.8\%$), and high \texttt{anaemia} ($50.0\text{--}54.5\%$).
+    \item \textbf{Phenotype B (K-Means C1, Ward C0):} Represents the youngest average \texttt{age} ($56.1\text{--}57.0\text{ years}$), normal \texttt{serum\_creatinine} ($1.11\text{--}1.17\text{ mg/dL}$), normal \texttt{serum\_sodium} ($136.8\text{--}137.3\text{ mEq/L}$), lowest \texttt{anaemia} ($24.5\text{--}35.1\%$), and longest follow-up \texttt{time} ($193.0\text{--}200.9\text{ days}$).
+    \item \textbf{Phenotype C (K-Means C2, Ward C2):} An older cohort ($63.2\text{--}63.8\text{ years}$) with the highest prevalence of \texttt{high\_blood\_pressure} ($35.8\text{--}39.1\%$), elevated \texttt{anaemia} ($42.4\text{--}46.3\%$), and the shortest follow-up \texttt{time} ($76.4\text{--}95.3\text{ days}$).
+\end{itemize}
+
+\section{Interpretation and Usefulness}
+Translating the clusters back into routine clinical units makes the results directly interpretable for healthcare professionals without requiring them to read standardised $z$-scores. Moreover, the fact that held-out binary risk factors (\texttt{anaemia} and \texttt{high\_blood\_pressure}) naturally stratify across the continuous clusters confirms that the clusters capture genuine clinical differences. In practice, these clusters could serve as a decision support tool across three healthcare areas:
+\begin{itemize}
+    \item \textbf{Patient Stratification \& Urgent Flagging (Phenotype A):} Because Phenotype A ($3.7\text{--}4.7\%$ of the cohort) is defined by extreme baseline blood tests (\texttt{serum\_creatinine} and \texttt{serum\_sodium}), hospital systems can flag patients matching these admission labs for specialist review and urgent care.
+    \item \textbf{Resource Allocation \& Follow-Up Planning (Phenotype B vs.\ Phenotype C):} Because \texttt{time} is a retrospective variable not known at initial admission, separating Phenotype B ($193.0\text{--}200.9\text{ days}$) from Phenotype C ($76.4\text{--}95.3\text{ days}$) describes historical trajectories. These trajectories show that Phenotype C should be prioritised for early post-discharge check-ups, while prospective admission triage would refit the centroids without \texttt{time}.
+    \item \textbf{Public Health Insights:} The data can provide insights into the at-risk communities that public health programmes can target for further treatment and care. Actionable target profiles can be created for each phenotype and in particular those who fall into Phenotype C (older hypertensive patients with elevated anaemia) can receive targeted preventative treatments. 
+\end{itemize}
+
+\textbf{Limitations and Future Work:} First, the small dataset size ($N=299$) limits generalisability and statistical power for rare subgroups such as Phenotype A ($n=11\text{--}14$). Second, interpreting clinical biomarkers without prior medical domain expertise was the primary challenge of this study. Earlier feature selection guided by clinical triage literature particularly removing the retrospective time variable and testing reduced biomarker subsets would be a key priority in future iterations. Finally, K-Means relies on roughly spherical, similar variance clusters and struggles with heavily skewed data. Using better feature selection or PCA  dimensionality reduction prior to clustering could be tested to mitigate noise in higher dimensional spaces.
+
+
+
+{\scriptsize
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{%
+  \oldthebibliography{#1}%
+  \setlength{\parskip}{0pt}%
+  \setlength{\itemsep}{1pt}%
+}
+\bibliographystyle{plain}
+\bibliography{references}
+}
+\end{document}

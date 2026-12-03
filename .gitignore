@@ -1,0 +1,30 @@
+# macOS
+.DS_Store
+._*
+__MACOSX/
+
+# Python & Jupyter
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.bcf
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.run.xml
+*.synctex.gz
+*.toc
+
+# Archives
+*.zip
+
+# Local course/exam materials (kept locally only)
+Exam_Paper-22.pdf
